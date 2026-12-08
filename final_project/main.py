@@ -2,6 +2,7 @@ from db import query
 
 CURRENT_USER = None
 
+#user registration: create
 def register():
     print("\n=== Register ===")
     username = input("Username: ").strip()
@@ -20,6 +21,7 @@ def register():
     )
     print("Registered! You can now log in.")
 
+#user login
 def login():
     global CURRENT_USER
     print("\n=== Login ===")
@@ -31,6 +33,7 @@ def login():
     CURRENT_USER = rows[0]
     print(f"Welcome, {CURRENT_USER['full_name']}!")
 
+#view products: read
 def view_products():
     rows = query(
         "SELECT product_id, name, size, price, stock FROM products ORDER BY product_id"
@@ -42,6 +45,7 @@ def view_products():
               f"${r['price']:<9}{r['stock']:<6}")
     return rows
 
+#place order: create
 def place_order():
     products = view_products()
     if not products:
@@ -84,10 +88,11 @@ def place_order():
     finally:
         cur.close(); conn.close()
 
+#view orders: read
 def view_orders():
     rows = query(
         """SELECT o.order_id, p.name, o.quantity, p.price,
-                  (o.quantity * p.price) AS subtotal, o.order_date, o.status
+                  (o.quantity * p.price) AS subtotal, o.order_date
            FROM orders o JOIN products p ON p.product_id = o.product_id
            WHERE o.user_id = %s
            ORDER BY o.order_date DESC""",
@@ -96,18 +101,18 @@ def view_orders():
     print("\n=== Your Orders ===")
     if not rows:
         print("No orders yet."); return []
-    print(f"{'ID':<4}{'Product':<25}{'Qty':<5}{'Price':<10}{'Subtotal':<12}{'Date':<22}{'Status'}")
+    print(f"{'ID':<4}{'Product':<25}{'Qty':<5}{'Price':<10}{'Subtotal':<12}{'Date'}")
     for r in rows:
         print(f"{r['order_id']:<4}{r['name']:<25}{r['quantity']:<5}"
               f"${r['price']:<9}${r['subtotal']:<11}"
-              f"{r['order_date'].strftime('%Y-%m-%d %H:%M'):<22}{r['status']}")
+              f"{r['order_date'].strftime('%Y-%m-%d %H:%M')}")
     return rows
 
+#cancel order: delete
 def cancel_order():
     orders = view_orders()
-    active = [o for o in orders if o["status"] == "PLACED"]
-    if not active:
-        print("No active orders to cancel."); return
+    if not orders:
+        print("No orders to cancel."); return
     try:
         oid = int(input("Enter order ID to cancel (0 to go back): "))
     except ValueError:
@@ -115,35 +120,36 @@ def cancel_order():
     if oid == 0:
         return
 
-    target = next((o for o in active if o["order_id"] == oid), None)
+    target = next((o for o in orders if o["order_id"] == oid), None)
     if not target:
-        print("Order not found or already cancelled."); return
+        print("Order not found or not yours."); return
 
     from db import get_connection
     conn = get_connection()
     cur = conn.cursor()
     try:
         cur.execute(
-            "SELECT product_id, quantity, status FROM orders "
+            "SELECT product_id, quantity FROM orders "
             "WHERE order_id=%s AND user_id=%s",
             (oid, CURRENT_USER["user_id"]),
         )
         row = cur.fetchone()
-        if not row or row[2] != "PLACED":
+        if not row:
             print("Cannot cancel this order."); conn.rollback(); return
-        product_id, qty, _ = row
+        product_id, qty = row
 
         cur.execute("UPDATE products SET stock = stock + %s WHERE product_id=%s",
                     (qty, product_id))
-        cur.execute("UPDATE orders SET status='CANCELLED' WHERE order_id=%s", (oid,))
+        cur.execute("DELETE FROM orders WHERE order_id=%s", (oid,))
         conn.commit()
-        print(f"Order {oid} cancelled; stock restored.")
+        print(f"Order {oid} cancelled and deleted; stock restored.")
     except Exception as e:
         conn.rollback()
         print("Cancel failed:", e)
     finally:
         cur.close(); conn.close()
 
+#update profile: update
 def update_profile():
     global CURRENT_USER
     print(f"\nCurrent: {CURRENT_USER['full_name']} | {CURRENT_USER['phone']}")
@@ -166,6 +172,7 @@ def update_profile():
     CURRENT_USER = rows[0]
     print("Profile updated.")
 
+#customer menu
 def customer_menu():
     global CURRENT_USER
     while True:
@@ -191,7 +198,7 @@ def customer_menu():
 
 def main():
     while True:
-        print("\n=== Clothing Store ===")
+        print("\n=== Welcome to SELECT * Apparel ===")
         print("1. Login")
         print("2. Register")
         print("3. Exit")
